@@ -31,6 +31,22 @@ async function main() {
   document.getElementById("title").textContent = graph.title;
   document.getElementById("kind").textContent = graph.kind;
   document.getElementById("source").textContent = graph.source;
+  if (graph.credits?.length) {
+    const items = graph.credits.map(line => {
+      const item = document.createElement("li");
+      if (line === "haata@kiibohd.com") {
+        const link = document.createElement("a");
+        link.href = "mailto:haata@kiibohd.com";
+        link.textContent = line;
+        item.append(link);
+      } else {
+        item.textContent = line;
+      }
+      return item;
+    });
+    document.getElementById("credit-lines").replaceChildren(...items);
+    document.getElementById("credits").hidden = false;
+  }
   const plot = document.getElementById("plot");
   const traces = graph.traces.map((trace, index) => {
     const color = colors[Math.floor(index / 2) % colors.length];
@@ -45,7 +61,7 @@ async function main() {
   const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
     paper_bgcolor: "#fff", plot_bgcolor: "#fff", font: {family: "system-ui, sans-serif", color: "#18343e"},
     xaxis: axis(graph.xaxis), yaxis: axis(graph.yaxis), hovermode: "closest",
-    annotations: graph.annotations.map(item => ({...item, text: escape(item.text)})),
+    annotations: graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})),
     legend: {orientation: "h", y: -.2}};
   await Plotly.newPlot(plot, traces, layout, {responsive: true, scrollZoom: true, displaylogo: false});
   const note = document.getElementById("note");

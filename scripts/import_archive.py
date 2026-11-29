@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import hashlib
+import html
 import json
 import math
 import re
@@ -22,6 +23,14 @@ def text(value):
     if isinstance(value, dict):
         value = value.get("text", "")
     return TAG.sub("", str(value or "")).strip()
+
+
+def annotation_lines(value):
+    # Old Plotly exports use both <br> and </br> for visual breaks.
+    value = re.sub(r"<\s*/?\s*br\s*/?\s*>", "\n", str(value or ""), flags=re.I)
+    value = html.unescape(TAG.sub("", value))
+    value = re.sub(r"haata\s*@\s*input\.club", "haata@kiibohd.com", value, flags=re.I)
+    return [line.strip() for line in value.splitlines() if line.strip()]
 
 
 def axis(layout, key, default):
@@ -63,10 +72,15 @@ def archived_plot(path):
         }
         output.append(row)
     annotations = []
+    credits = []
     for annotation in layout.get("annotations", []):
+        lines = annotation_lines(annotation.get("text"))
+        if any(re.search(r"\bhaata\b", line, flags=re.I) or line == "@input.club" for line in lines):
+            credits.extend(line for line in lines if line != "@input.club")
+            continue
         x, y = annotation.get("x"), annotation.get("y")
         if isinstance(x, (int, float)) and isinstance(y, (int, float)):
-            annotations.append({"x": x, "y": y, "text": text(annotation.get("text")),
+            annotations.append({"x": x, "y": y, "text": "\n".join(lines),
                                 "ax": annotation.get("ax", 0), "ay": annotation.get("ay", -32),
                                 "xref": annotation.get("xref", "x"), "yref": annotation.get("yref", "y"),
                                 "showarrow": annotation.get("showarrow", True)})
@@ -77,6 +91,7 @@ def archived_plot(path):
         "yaxis": axis(layout, "yaxis", "Force (gf)"),
         "traces": output,
         "annotations": annotations,
+        "credits": credits,
         "samples": sum(len(line["x"]) for line in output),
     }
 

@@ -9,3 +9,7 @@ button{cursor:pointer;font-weight:650}button:disabled{opacity:.5;cursor:not-allo
 .listing a:hover,.listing a:focus-visible{border-color:#08756c}.listing small{display:block;color:#4a6366;font-weight:450}
 #plot{width:100%;min-height:31rem;border:1px solid #d5e1dd;border-radius:.6rem;background:white;overflow:hidden}
 .actions{margin-top:1rem}.source{overflow-wrap:anywhere;color:#4a6366}
+
+.graph-credits{margin-top:1rem;padding:1rem 1.2rem;background:white;border:1px solid #d5e1dd;border-radius:.6rem;overflow-wrap:anywhere}
+.graph-credits h2{margin:0 0 .5rem;font-size:1rem}
+.graph-credits ul{display:grid;gap:.2rem;margin:0;padding:0;list-style:none}
