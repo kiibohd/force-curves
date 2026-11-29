@@ -28,6 +28,11 @@ test("archived calibrated data is preserved and only the view is capped", () => 
   assert.deepEqual(traceForce(graph, trace), [1, 54, 600]);
 });
 
+test("the Key Tronic latch graph scales from its loaded strokes", () => {
+  const graph = require("../docs/graphs/9622a806b5195b27.json");
+  assert.deepEqual(defaultForceRange(graph), [0, 350]);
+});
+
 test("all catalog entries have a valid default range within the cap", () => {
   const catalog = JSON.parse(fs.readFileSync(new URL("../docs/catalog.json", `file://${__filename}`), "utf8"));
   for (const entry of catalog) {

@@ -67,6 +67,24 @@ test("Topre 30g aligns both ends of travel and retains overtravel", () => {
   assert.equal(view.contactAligned, true);
 });
 
+test("the Key Tronic latch graph shows the abrupt onset in both travel groups", () => {
+  const graph = require("../docs/graphs/9622a806b5195b27.json");
+  const view = strokeView(graph);
+  const turnarounds = [];
+  for (const [index, trace] of graph.traces.entries()) {
+    if (!trace.name.startsWith("Press ") || trace.x.length < 2) continue;
+    const x = view.coordinates[index];
+    const onset = x.find((_, i) => trace.y[i] >= 100 * 38);
+    assert.ok(Math.abs(onset) < .2, trace.name);
+    const release = graph.traces.findIndex(t => t.name === trace.name.replace("Press", "Release"));
+    assert.equal(view.strokeKeys[index], view.strokeKeys[release]);
+    assert.equal(x.at(-1), view.coordinates[release][0]);
+    turnarounds.push(x.at(-1));
+  }
+  assert.equal(turnarounds.length, 6);
+  assert.ok(Math.max(...turnarounds) - Math.min(...turnarounds) > 2);
+});
+
 test("all catalog entries use a travel window no wider than 5 mm", () => {
   const catalog = JSON.parse(fs.readFileSync(new URL("../docs/catalog.json", `file://${__filename}`), "utf8"));
   let matched = 0;

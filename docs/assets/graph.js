@@ -15,29 +15,32 @@ function traceForce(graph, trace) {
   return trace.y.map(value => value === null ? null : value / gain);
 }
 
-function defaultForceRange(graph) {
+function defaultForceRange(graph, working) {
   if (graph.kind === "archived plot" && graph.yaxis.range?.length === 2) {
     const [lower, upper] = graph.yaxis.range;
     if (upper > lower) return [Math.min(lower, 0), Math.min(upper, forceCeiling)];
   }
 
+  working ??= strokeView(graph);
   const levels = [];
-  for (const trace of graph.traces) {
-    if (trace.visible === false || trace.visible === "legendonly" || !/^(press|release)\b/i.test(trace.name)) {
+  for (const [index, trace] of graph.traces.entries()) {
+    if (trace.visible === false || trace.visible === "legendonly" ||
+        !/\b(?:press|release)(?: \d+)?$/i.test(trace.name)) {
       continue;
     }
-    const travel = trace.x.reduce((max, value) => Number.isFinite(value) ? Math.max(max, value) : max, 0);
+    const x = working.coordinates[index];
+    const travel = x.reduce((max, value) => Number.isFinite(value) ? Math.max(max, value) : max, 0);
     if (travel === 0) continue;
     // Use the working stroke to set the default scale. Force at the
     // mechanical stop is preserved and can be inspected by zooming out.
     const workingForce = traceForce(graph, trace)
-      .filter((force, index) => Number.isFinite(force) && Number.isFinite(trace.x[index]) &&
-        trace.x[index] >= 0 && trace.x[index] <= .8 * travel)
+      .filter((force, index) => Number.isFinite(force) && Number.isFinite(x[index]) &&
+        x[index] >= 0 && x[index] <= .8 * travel)
       .sort((a, b) => a - b);
     if (workingForce.length) levels.push(workingForce[Math.floor(.75 * (workingForce.length - 1))]);
   }
   levels.sort((a, b) => a - b);
-  const workingLevel = levels[Math.floor(levels.length / 2)] ?? 0;
+  const workingLevel = levels[Math.floor(.75 * levels.length)] ?? 0;
   const top = Math.ceil(workingLevel * 1.15 / 25) * 25;
   return [0, Math.min(forceCeiling, Math.max(defaultForceTop, top))];
 }
@@ -69,7 +72,7 @@ function findContact(trace, gain = pressCountsPerGf, requireUnloaded = false) {
 }
 
 function strokeView(graph) {
-  const archivedRange = graph.xaxis.range;
+  const archivedRange = graph.xaxis?.range;
   const reversed = archivedRange?.[0] > archivedRange?.[1];
   const strokes = graph.traces.map(trace => {
     const match = trace.name?.match(/^(?:(.*?)\s+)?(press|release)(?:\s+(\d+))?$/i);
@@ -93,6 +96,7 @@ function strokeView(graph) {
     });
   }
 
+  const strokeKeys = strokes.map(stroke => stroke?.key);
   let furthest = 0;
   let contactAligned = false;
   let releaseAligned = false;
@@ -144,7 +148,7 @@ function strokeView(graph) {
     range = [left, Math.min(left + maxViewTravel, right)];
     if (reversed) range.reverse();
   }
-  return {coordinates, range, aligned: contactAligned || releaseAligned || contactMatched, contactAligned, releaseAligned, contactMatched};
+  return {coordinates, range, strokeKeys, aligned: contactAligned || releaseAligned || contactMatched, contactAligned, releaseAligned, contactMatched};
 }
 
 
@@ -219,10 +223,13 @@ async function main() {
   const plot = document.getElementById("plot");
   const estimated = graph.kind !== "archived plot";
   const working = strokeView(graph);
+  const pairColors = new Map();
   const traces = graph.traces.map((trace, index) => {
-    const color = colors[Math.floor(index / 2) % colors.length];
     const placeholder = estimated && /^press \d+$/i.test(trace.name) &&
       trace.x.length === 1 && trace.x[0] === 0;
+    const key = working.strokeKeys[index] ?? index;
+    if (!placeholder && !pairColors.has(key)) pairColors.set(key, colors[pairColors.size % colors.length]);
+    const color = pairColors.get(key) ?? colors[0];
     return {type: "scatter", x: working.coordinates[index], y: traceForce(graph, trace), mode: trace.mode,
       name: escape(trace.name || `Trace ${index + 1}`), visible: placeholder ? false : trace.visible, showlegend: !placeholder, yaxis: trace.axis,
       line: {color, dash: trace.dash === "solid" && /^release/i.test(trace.name) ? "dash" : trace.dash, width: 2},
@@ -235,13 +242,18 @@ async function main() {
   await document.fonts.load('400 14px "Source Sans Pro"');
   const axis = value => ({title: {text: escape(value.title)}, range: value.range,
     gridcolor: "#424242", zerolinecolor: "#777", automargin: true});
+  const workingForceRange = defaultForceRange(graph, working);
+  const contactLine = {type: "line", x0: 0, x1: 0, y0: 0, y1: 1, yref: "paper",
+    layer: "below", line: {color: "#81bbd7", dash: "dot", width: 1}};
+  const workingShapes = working.contactAligned ? [contactLine] : [];
   const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
     paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
       title: working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
       range: working.range,
     }),
-    yaxis: axis({title: estimated ? "Force (gf, estimated)" : "Force (gf)", range: defaultForceRange(graph)}),
+    yaxis: axis({title: estimated ? "Force (gf, estimated)" : "Force (gf)", range: workingForceRange}),
+    shapes: workingShapes,
     hovermode: "closest",
     annotations: graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})),
     legend: {orientation: "h", y: -.2}};
@@ -252,7 +264,7 @@ async function main() {
     ? "Force estimated using the legacy gauge conversion. Hover for original ADC counts. Use the legend to compare traces or zoom out to inspect bottom-out peaks."
     : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
   const status = document.getElementById("status");
-  if (working.contactAligned) note.textContent += " Working travel starts at estimated press contact.";
+  if (working.contactAligned) note.textContent += " The dotted line at 0 mm marks estimated press contact.";
   if (working.releaseAligned || working.contactMatched) note.textContent += " Matched releases join the press at the recorded handoff.";
   if (working.contactMatched) note.textContent += " Where both contact points can be estimated, release travel is normalized to match the press at contact as well.";
   const travel = document.getElementById("travel");
@@ -266,8 +278,8 @@ async function main() {
       }
       const reversed = working.range[0] > working.range[1];
       await Plotly.relayout(plot, nextFull
-        ? {"xaxis.autorange": reversed ? "reversed" : true, "xaxis.title.text": graph.xaxis.title}
-        : {"xaxis.autorange": false, "xaxis.range": working.range,
+        ? {"xaxis.autorange": reversed ? "reversed" : true, "xaxis.title.text": graph.xaxis.title, shapes: []}
+        : {"xaxis.autorange": false, "xaxis.range": working.range, shapes: workingShapes,
           "xaxis.title.text": working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title});
       fullTravel = nextFull;
       travel.textContent = fullTravel ? "Show working stroke" : "Show full recorded travel";
@@ -275,6 +287,22 @@ async function main() {
       status.textContent = error.message;
     } finally {
       travel.disabled = false;
+    }
+  };
+  const forceRange = document.getElementById("force-range");
+  let fullForce = false;
+  forceRange.onclick = async () => {
+    forceRange.disabled = true;
+    try {
+      await Plotly.relayout(plot, fullForce
+        ? {"yaxis.autorange": false, "yaxis.range": workingForceRange}
+        : {"yaxis.autorange": true});
+      fullForce = !fullForce;
+      forceRange.textContent = fullForce ? "Restore working force range" : "Show full force range";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      forceRange.disabled = false;
     }
   };
   for (const format of ["png", "svg"]) {

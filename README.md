@@ -34,7 +34,8 @@ inch displacement scale. The viewer estimates gf using the historical
 the same nominal force scale as the legacy viewer. It is not a
 per-recording calibration. The original ADC value remains available in
 the hover readout. The initial y-axis generally ends at 120 gf and never
-exceeds 350 gf. Zoom out to inspect higher force values. Long traces
+exceeds 350 gf. The initial scale uses force samples within the displayed
+working stroke. Use **Show full force range** to inspect higher values. Long traces
 retain endpoints and per-bucket force extrema in the display. Exact
 uncompressed gzip duplicates share a graph and are recorded in
 `IMPORT_REPORT.json`, along with any unimported files.
