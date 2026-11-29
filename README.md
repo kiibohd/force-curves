@@ -16,8 +16,9 @@ travel origin from estimated press contact. It also shifts matched releases
 horizontally so each begins where its press trace ends. The stand can
 travel farther after the release command, so the deepest sample is not
 used as the alignment anchor. This applies to
-raw and archived plots, including plots with reversed travel axes. The
-shift preserves the force readings and each trace’s travel span. Use
+raw and archived plots, including plots with reversed travel axes. Force readings are preserved. For raw cycles with a measurable unloaded
+release tail and comparable stroke lengths, the working view also normalizes
+release displacement between estimated contact and the handoff. Use
 **Show full recorded travel** to inspect the original coordinates. Profile
 CSVs retain their original coordinates.
 

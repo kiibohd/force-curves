@@ -50,13 +50,20 @@ test("matches each signal on reversed legacy plots and leaves their press coordi
   assert.deepEqual(view.coordinates, [traces[0].x, traces[1].x, [-.5, 1.5, 5.5], [0, 2, 6]]);
 });
 
-test("Topre 30g retains overtravel after the aligned direction change", () => {
+test("Topre 30g aligns both ends of travel and retains overtravel", () => {
   const graph = require("../docs/graphs/1cd3ce468cbad5dd.json");
   const view = strokeView(graph);
   const [press, release] = view.coordinates;
   assert.equal(press.at(-1), release[0]);
   assert.ok(Math.max(...release) - press.at(-1) > .2);
   assert.ok(view.range[1] >= Math.max(...release));
+  assert.equal(view.contactMatched, true);
+  for (const [index, trace] of graph.traces.entries()) {
+    if (!trace.name.startsWith("Release ")) continue;
+    const nearContact = view.coordinates[index].findLast((x, sample) =>
+      x > -.15 && trace.y[sample] >= 5 * 36.634);
+    assert.ok(Math.abs(nearContact) < .06, trace.name);
+  }
   assert.equal(view.contactAligned, true);
 });
 

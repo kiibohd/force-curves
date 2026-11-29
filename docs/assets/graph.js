@@ -47,23 +47,25 @@ const maxViewTravel = 5;
 const contactBin = .05;
 const contactForce = 5;
 
-function findContact(trace) {
+function findContact(trace, gain = pressCountsPerGf, requireUnloaded = false) {
   const bins = new Map();
   for (let i = 0; i < trace.x.length; i++) {
     const x = trace.x[i];
-    const adc = trace.y[i];
+    const adc = trace.y?.[i];
     if (!Number.isFinite(x) || !Number.isFinite(adc)) continue;
     const index = Math.floor(x / contactBin);
     const count = bins.get(index) ?? {samples: 0, loaded: 0};
     count.samples++;
-    if (adc / pressCountsPerGf >= contactForce) count.loaded++;
+    if (adc / gain >= contactForce) count.loaded++;
     bins.set(index, count);
   }
   const loaded = new Set([...bins].filter(([, count]) => count.loaded * 2 > count.samples)
     .map(([index]) => index));
   const start = [...loaded].sort((a, b) => a - b).find(index =>
     [0, 1, 2, 3].filter(offset => loaded.has(index + offset)).length >= 3);
-  return start === undefined ? null : start * contactBin;
+  if (start === undefined || (requireUnloaded &&
+      [...bins.keys()].filter(index => index < start && !loaded.has(index)).length < 3)) return null;
+  return start * contactBin;
 }
 
 function strokeView(graph) {
@@ -94,10 +96,12 @@ function strokeView(graph) {
   let furthest = 0;
   let contactAligned = false;
   let releaseAligned = false;
+  let contactMatched = false;
   const coordinates = graph.traces.map((trace, index) => {
     const stroke = strokes[index];
     const press = stroke && presses.get(stroke.key);
     let offset = press?.contact ?? 0;
+    let scale = 1;
     if (press?.contact !== null && press?.contact !== undefined) contactAligned = true;
     if (press && !stroke.press && trace.x.length > 1 && Number.isFinite(press.handoff) && Number.isFinite(stroke.handoff)) {
       const shift = stroke.handoff - press.handoff;
@@ -105,9 +109,25 @@ function strokeView(graph) {
         offset += shift;
         releaseAligned = true;
       }
+      if (press.contact !== null) {
+        const releaseContact = findContact(trace, releaseCountsPerGf, true);
+        if (releaseContact !== null) {
+          const pressSpan = press.handoff - press.contact;
+          const releaseSpan = stroke.handoff - releaseContact;
+          const factor = pressSpan / releaseSpan;
+          // An unloaded tail and comparable strokes support matching both
+          // anchors. Leave ambiguous or incomplete releases at handoff only.
+          if (pressSpan >= .5 && factor >= .8 && factor <= 1.2 &&
+              Math.abs(pressSpan - releaseSpan) >= contactBin) {
+            scale = factor;
+            offset = releaseContact;
+            contactMatched = true;
+          }
+        }
+      }
     }
-    const x = offset === 0 ? trace.x
-      : trace.x.map(value => Number.isFinite(value) ? value - offset : value);
+    const x = offset === 0 && scale === 1 ? trace.x
+      : trace.x.map(value => Number.isFinite(value) ? (value - offset) * scale : value);
     if (stroke && trace.visible !== false && trace.visible !== "legendonly") {
       for (const value of x) {
         if (Number.isFinite(value)) furthest = Math.max(furthest, value);
@@ -124,7 +144,7 @@ function strokeView(graph) {
     range = [left, Math.min(left + maxViewTravel, right)];
     if (reversed) range.reverse();
   }
-  return {coordinates, range, aligned: contactAligned || releaseAligned, contactAligned, releaseAligned};
+  return {coordinates, range, aligned: contactAligned || releaseAligned || contactMatched, contactAligned, releaseAligned, contactMatched};
 }
 
 
@@ -233,7 +253,8 @@ async function main() {
     : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
   const status = document.getElementById("status");
   if (working.contactAligned) note.textContent += " Working travel starts at estimated press contact.";
-  if (working.releaseAligned) note.textContent += " Matched release traces are shifted horizontally to join their press trace at the recorded press-to-release handoff.";
+  if (working.releaseAligned || working.contactMatched) note.textContent += " Matched releases join the press at the recorded handoff.";
+  if (working.contactMatched) note.textContent += " Where both contact points can be estimated, release travel is normalized to match the press at contact as well.";
   const travel = document.getElementById("travel");
   let fullTravel = false;
   travel.onclick = async () => {
