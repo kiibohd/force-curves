@@ -290,13 +290,17 @@ async function main() {
   const workingShapes = working.contactAligned ? [contactLine] : [];
   const permalink = `https://kiibohd.github.io/force-curves/graph.html?id=${id}`;
   const email = "haata@kiibohd.com";
+  // Keep the chart header readable at phone widths and in standalone images.
+  const titleLines = title.match(/.{1,34}(?:\s|$)|\S+/g).map(line => escape(line.trim()));
   const attribution = {
-    xref: "container", yref: "container", x: .5, y: 1, yshift: -6,
-    xanchor: "center", yanchor: "top", showarrow: false,
-    text: `<a href="${permalink}">${permalink}</a><br><a href="mailto:${email}">${email}</a>`,
-    font: {size: 11, color: "#b6dff2"},
+    xref: "paper", yref: "paper", x: 0, y: 1, xshift: -43, yshift: 10,
+    xanchor: "left", yanchor: "bottom", align: "left", showarrow: false,
+    text: `<span style="font-size:15px;color:#f6f6f6"><b>${titleLines.join("<br>")}</b></span><br>` +
+      `<a href="${permalink}">${permalink.replace("https://", "")}</a><br>` +
+      `<a href="mailto:${email}">${email}</a>`,
+    font: {size: 10, color: "#b6dff2"},
   };
-  const layout = {height: 500, margin: {l: 65, r: 20, t: 53, b: 115},
+  const layout = {height: 500, margin: {l: 65, r: 20, t: 57 + 15 * (titleLines.length - 1), b: 115},
     paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
       title: working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
