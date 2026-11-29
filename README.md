@@ -16,7 +16,8 @@ for archived plots. Recording datasets use the archive's reduced sample
 sets. Archived
 press traces that cover 0–4 mm in gf can also export 256-point UForce CSVs.
 
-The default travel view spans at most 5 mm. For raw recordings, it sets the
+The default travel view spans the retained stroke, including long-travel
+switches. For raw recordings, it sets the
 travel origin from estimated press contact. It also shifts matched releases
 horizontally so each begins where its press trace ends. The stand can
 travel farther after the release command, so the deepest sample is not
@@ -24,7 +25,9 @@ used as the alignment anchor. This applies to
 raw and archived plots, including plots with reversed travel axes. Force readings are preserved. For raw cycles with a measurable unloaded
 release tail and comparable stroke lengths, the working view also normalizes
 release displacement between estimated contact and the handoff. Use
-**Show full recorded travel** to inspect the original coordinates. Profile
+**Show original travel coordinates** to turn off alignment. Both views
+omit unloaded approach before estimated contact and samples above 600 gf.
+The raw JSON download retains the underlying samples. Profile
 CSVs retain their original coordinates.
 
 ## Data provenance
@@ -40,7 +43,7 @@ the same nominal force scale as the legacy viewer. It is not a
 per-recording calibration. The original ADC value remains available in
 the hover readout. The initial y-axis generally ends at 120 gf and never
 exceeds 350 gf. The initial scale uses force samples within the displayed
-working stroke. Use **Show full force range** to inspect higher values. Long traces
+working stroke. Use **Show full plotted force range** to inspect retained values up to 600 gf. Long traces
 retain endpoints and per-bucket force extrema in the display. Exact
 uncompressed gzip duplicates share a graph and are recorded in
 `IMPORT_REPORT.json`, along with any unimported files.

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {test} = require("node:test");
-const {strokeView} = require("../docs/assets/graph.js");
+const {strokeView, plottedForce} = require("../docs/assets/graph.js");
 
 test("aligns a press and release after long unloaded travel and ignores a force spike", () => {
   const x = [0, .05, .10, 2, 4, 7.01, 7.06, 7.11, 7.16, 9, 11];
@@ -13,10 +13,10 @@ test("aligns a press and release after long unloaded travel and ignores a force 
   assert.equal(result.coordinates[1][1], 0);
   assert.equal(press.x[5], 7.01);
   assert.ok(result.range[0] < 0 && result.range[1] >= 4);
-  assert.ok(result.range[1] - result.range[0] <= 5);
+  assert.ok(result.range[1] >= Math.max(...result.coordinates[0]));
 });
 
-test("retains archived asymmetric and reversed axes within the travel cap", () => {
+test("retains archived asymmetric and reversed axis bounds", () => {
   const x = [0, 3, 5];
   const result = strokeView({kind: "archived plot", xaxis: {range: [5, 0]}, traces: [{x}]});
   assert.deepEqual(result.range, [5, 0]);
@@ -85,7 +85,24 @@ test("the Key Tronic latch graph shows the abrupt onset in both travel groups", 
   assert.ok(Math.max(...turnarounds) - Math.min(...turnarounds) > 2);
 });
 
-test("all catalog entries use a travel window no wider than 5 mm", () => {
+test("Cherry 01APBSW keeps the full loaded travel in its default view", () => {
+  const graph = require("../docs/graphs/5fcffc30b841d68f.json");
+  const view = strokeView(graph);
+  assert.ok(view.range[1] >= 10);
+  assert.ok(view.range[0] > -.25);
+  assert.ok(view.forces[0].includes(null));
+  assert.ok(view.forces[0].some((force, i) => force !== null && view.coordinates[0][i] > 9));
+});
+
+test("trims approach in either axis direction and discards force strictly above 600 gf", () => {
+  const graph = {kind: "archived plot"};
+  const trace = {name: "Press", y: [0, 600, 601, 30]};
+  assert.deepEqual(plottedForce(graph, trace, [-1, 0, 1, 2], 0, false), [null, 600, null, 30]);
+  assert.deepEqual(plottedForce(graph, trace, [2, 1, 0, -1], 1, true), [null, 600, null, 30]);
+  assert.deepEqual(trace.y, [0, 600, 601, 30]);
+});
+
+test("all catalog entries cover their retained strokes and respect the force cutoff", () => {
   const catalog = JSON.parse(fs.readFileSync(new URL("../docs/catalog.json", `file://${__filename}`), "utf8"));
   let matched = 0;
   let shifted = 0;
@@ -93,7 +110,20 @@ test("all catalog entries use a travel window no wider than 5 mm", () => {
     const path = new URL(`../docs/graphs/${entry.id}.json`, `file://${__filename}`);
     const graph = JSON.parse(fs.readFileSync(path, "utf8"));
     const view = strokeView(graph);
-    assert.ok(Math.abs(view.range[1] - view.range[0]) <= 5, entry.source);
+    const [left, right] = [...view.range].sort((a, b) => a - b);
+    assert.ok(Number.isFinite(left) && Number.isFinite(right) && right > left, entry.source);
+    for (const [index, trace] of graph.traces.entries()) {
+      for (const [sample, force] of view.forces[index].entries()) {
+        if (force === null) continue;
+        assert.ok(force <= 600, entry.source);
+        const x = view.coordinates[index][sample];
+        const cutoff = view.cutoffs[index];
+        if (cutoff !== null) assert.ok(view.reversed ? x <= cutoff + 1e-9 : x >= cutoff - 1e-9, entry.source);
+        if (trace.visible !== false && trace.visible !== "legendonly" && trace.x.length > 1 && view.strokeKeys[index]) {
+          assert.ok(x >= left && x <= right, entry.source);
+        }
+      }
+    }
     assert.ok(view.coordinates.every((x, index) => x.length === graph.traces[index].x.length), entry.source);
     shifted += Number(view.releaseAligned);
     for (const [index, trace] of graph.traces.entries()) {

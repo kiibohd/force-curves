@@ -46,9 +46,29 @@ function defaultForceRange(graph, working) {
 }
 
 
-const maxViewTravel = 5;
 const contactBin = .05;
 const contactForce = 5;
+const maximumPlottedForce = 600;
+
+// Older plots are often too sparse for spatial bins. Use a sustained
+// rise in acquisition order, walking the release backwards when unmatched.
+function recordedContact(trace, gain, reverse) {
+  const samples = trace.x.map((x, i) => [x, Number.isFinite(trace.y?.[i]) ? trace.y[i] / gain : NaN])
+    .filter(([x, force]) => Number.isFinite(x) && Number.isFinite(force));
+  if (reverse) samples.reverse();
+  const index = samples.findIndex(([, force], i) => force >= contactForce &&
+    samples.slice(i, i + 4).filter(([, value]) => value >= contactForce).length >= 3);
+  return index < 0 ? null : samples[index][0];
+}
+
+function plottedForce(graph, trace, coordinates, contact, reversed) {
+  return traceForce(graph, trace).map((force, i) => {
+    const x = coordinates[i];
+    const beforeContact = contact !== null && (reversed ? x > contact + 1e-9 : x < contact - 1e-9);
+    return !Number.isFinite(x) || !Number.isFinite(force) || beforeContact || force > maximumPlottedForce
+      ? null : force;
+  });
+}
 
 function findContact(trace, gain = pressCountsPerGf, requireUnloaded = false) {
   const bins = new Map();
@@ -93,14 +113,18 @@ function strokeView(graph) {
     presses.set(stroke.key, {
       handoff: stroke.handoff,
       contact: graph.kind === "archived plot" ? null : findContact(graph.traces[index]),
+      recordedContact: graph.kind === "archived plot" ? recordedContact(graph.traces[index], 1, false) : null,
     });
   }
 
   const strokeKeys = strokes.map(stroke => stroke?.key);
-  let furthest = 0;
+  let first = Infinity;
+  let last = -Infinity;
   let contactAligned = false;
   let releaseAligned = false;
   let contactMatched = false;
+  const cutoffs = [];
+  const forces = [];
   const coordinates = graph.traces.map((trace, index) => {
     const stroke = strokes[index];
     const press = stroke && presses.get(stroke.key);
@@ -132,24 +156,38 @@ function strokeView(graph) {
     }
     const x = offset === 0 && scale === 1 ? trace.x
       : trace.x.map(value => Number.isFinite(value) ? (value - offset) * scale : value);
-    if (stroke && trace.visible !== false && trace.visible !== "legendonly") {
-      for (const value of x) {
-        if (Number.isFinite(value)) furthest = Math.max(furthest, value);
+    const release = /\brelease\b/i.test(trace.name ?? "");
+    const gain = graph.kind === "archived plot" ? 1 : (release ? releaseCountsPerGf : pressCountsPerGf);
+    const isStroke = stroke || /^release without press\b/i.test(trace.name ?? "");
+    const contact = press?.contact !== null && press?.contact !== undefined
+      ? 0
+      : press?.recordedContact ?? (isStroke ? recordedContact({...trace, x}, gain, release) : null);
+    cutoffs.push(contact);
+    const force = trace.y ? plottedForce(graph, trace, x, contact, reversed) : [];
+    forces.push(force);
+    if (isStroke && trace.x.length > 1 && trace.visible !== false && trace.visible !== "legendonly") {
+      for (const [i, value] of x.entries()) {
+        if (Number.isFinite(force[i]) && Number.isFinite(value)) {
+          first = Math.min(first, value);
+          last = Math.max(last, value);
+        }
       }
     }
     return x;
   });
 
-  let range = archivedRange;
-  if (graph.kind !== "archived plot" || archivedRange?.length !== 2 ||
-      Math.abs(archivedRange[1] - archivedRange[0]) > maxViewTravel) {
-    const left = -.2;
-    const right = furthest > 0 ? Math.max(.8, Math.ceil((furthest + .05) * 4) / 4) : 4.5;
-    range = [left, Math.min(left + maxViewTravel, right)];
-    if (reversed) range.reverse();
+  const left = Math.min(0, first);
+  const right = Number.isFinite(last) ? Math.max(.8, Math.ceil((last + .05) * 4) / 4) : 4.5;
+  let range = [left - .2, right];
+  if (graph.kind === "archived plot" && archivedRange?.length === 2) {
+    const [low, high] = [...archivedRange].sort((a, b) => a - b);
+    range = [Math.min(low, first), Math.max(high, last)];
   }
-  return {coordinates, range, strokeKeys, aligned: contactAligned || releaseAligned || contactMatched, contactAligned, releaseAligned, contactMatched};
+  if (reversed) range.reverse();
+  return {coordinates, forces, range, strokeKeys, cutoffs, reversed,
+    aligned: contactAligned || releaseAligned || contactMatched, contactAligned, releaseAligned, contactMatched};
 }
+
 
 
 function profile(trace) {
@@ -225,13 +263,16 @@ async function main() {
   const estimated = graph.kind !== "archived plot";
   const working = strokeView(graph);
   const pairColors = new Map();
+  const maskedX = (x, index) => x.map((value, i) => working.forces[index][i] === null ? null : value);
   const traces = graph.traces.map((trace, index) => {
     const placeholder = estimated && /^press \d+$/i.test(trace.name) &&
       trace.x.length === 1 && trace.x[0] === 0;
     const key = working.strokeKeys[index] ?? index;
     if (!placeholder && !pairColors.has(key)) pairColors.set(key, colors[pairColors.size % colors.length]);
     const color = pairColors.get(key) ?? colors[0];
-    return {type: "scatter", x: working.coordinates[index], y: traceForce(graph, trace), mode: trace.mode,
+    return {type: "scatter", x: maskedX(working.coordinates[index], index),
+      y: working.forces[index],
+      connectgaps: false, mode: trace.mode,
       name: escape(trace.name || `Trace ${index + 1}`), visible: placeholder ? false : trace.visible, showlegend: !placeholder, yaxis: trace.axis,
       line: {color, dash: trace.dash === "solid" && /^release/i.test(trace.name) ? "dash" : trace.dash, width: 2},
       marker: {color, size: 5},
@@ -264,6 +305,7 @@ async function main() {
   note.textContent = estimated
     ? "Force estimated using the legacy gauge conversion. Hover for original ADC counts. Use the legend to compare traces or zoom out to inspect bottom-out peaks."
     : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
+  note.textContent += " Plotted strokes exclude unloaded approach and samples above 600 gf.";
   const status = document.getElementById("status");
   if (working.contactAligned) note.textContent += " The dotted line at 0 mm marks estimated press contact.";
   if (working.releaseAligned || working.contactMatched) note.textContent += " Matched releases join the press at the recorded handoff.";
@@ -275,7 +317,7 @@ async function main() {
     const nextFull = !fullTravel;
     try {
       if (working.aligned) {
-        await Plotly.restyle(plot, {x: nextFull ? graph.traces.map(trace => trace.x) : working.coordinates});
+        await Plotly.restyle(plot, {x: (nextFull ? graph.traces.map(trace => trace.x) : working.coordinates).map(maskedX)});
       }
       const reversed = working.range[0] > working.range[1];
       await Plotly.relayout(plot, nextFull
@@ -283,7 +325,7 @@ async function main() {
         : {"xaxis.autorange": false, "xaxis.range": working.range, shapes: workingShapes,
           "xaxis.title.text": working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title});
       fullTravel = nextFull;
-      travel.textContent = fullTravel ? "Show working stroke" : "Show full recorded travel";
+      travel.textContent = fullTravel ? "Show working stroke" : "Show original travel coordinates";
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -299,7 +341,7 @@ async function main() {
         ? {"yaxis.autorange": false, "yaxis.range": workingForceRange}
         : {"yaxis.autorange": true});
       fullForce = !fullForce;
-      forceRange.textContent = fullForce ? "Restore working force range" : "Show full force range";
+      forceRange.textContent = fullForce ? "Restore working force range" : "Show full plotted force range";
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -337,8 +379,12 @@ async function main() {
   };
   const rawData = document.getElementById("raw-data");
   if (rawData) {
-    rawData.href = dataPath;
-    rawData.download = `force-${id}-raw.json`;
+    rawData.onclick = () => {
+      const link = document.createElement("a");
+      link.href = dataPath;
+      link.download = `force-${id}-raw.json`;
+      link.click();
+    };
     rawData.hidden = false;
   }
   document.getElementById("actions").hidden = false;
@@ -347,4 +393,4 @@ async function main() {
 if (typeof document !== "undefined") {
   main().catch(error => { document.getElementById("status").textContent = error.message; });
 }
-if (typeof module !== "undefined") module.exports = {profile, traceForce, defaultForceRange, strokeView};
+if (typeof module !== "undefined") module.exports = {profile, traceForce, defaultForceRange, strokeView, plottedForce};
