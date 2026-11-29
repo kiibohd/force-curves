@@ -9,6 +9,7 @@ import math
 import re
 import subprocess
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +112,37 @@ def reduce_trace(points, goal=1800):
     return reduced
 
 
+def raw_metadata(path):
+    base = re.split(r"\.raw(?:\.|$)", path.name, maxsplit=1)[0]
+    metadata = path.with_name(base + ".json")
+    if metadata.is_file():
+        try:
+            data = json.loads(metadata.read_text())
+            if isinstance(data, dict):
+                return base, data
+        except (UnicodeError, ValueError):
+            pass
+    return base, {}
+
+
+def measurement_date(path, graph):
+    if graph["kind"] == "archived plot":
+        candidates = graph.get("credits", [])
+        source = "First standalone date printed on the archived plot"
+    else:
+        _, metadata = raw_metadata(path)
+        candidates = [metadata.get("created")]
+        source = "Creation date in the capture's companion metadata"
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate):
+            continue
+        try:
+            return {"measured_on": date.fromisoformat(candidate).isoformat(), "date_source": source}
+        except ValueError:
+            continue
+    return {"measured_on": None, "date_source": None}
+
+
 def raw_plot(path):
     digest = hashlib.sha256()
     segments = []
@@ -172,16 +204,9 @@ def raw_plot(path):
                 add(f"Release {press}", points, origin, "dash")
     if calibration:
         add("Calibration ADC", calibration, calibration[0][0], "dot", "legendonly" if samples else True)
-    base = re.split(r"\.raw(?:\.|$)", path.name, maxsplit=1)[0]
-    metadata = path.with_name(base + ".json")
-    title = base.replace("_", " ")
-    if metadata.is_file():
-        try:
-            data = json.loads(metadata.read_text())
-            name = " ".join(filter(None, (text(data.get("vendor")), text(data.get("popular_name")))))
-            title = name or text(data.get("test_name")) or title
-        except (ValueError, AttributeError):
-            pass
+    base, metadata = raw_metadata(path)
+    name = " ".join(filter(None, (text(metadata.get("vendor")), text(metadata.get("popular_name")))))
+    title = name or text(metadata.get("test_name")) or base.replace("_", " ")
     kind = "raw revision" if path.name.endswith(".old.gz") else "raw recording"
     return {
         "title": title, "kind": kind,
@@ -236,7 +261,7 @@ def main():
         filename = DOCS / "graphs" / (identifier + ".json")
         dump(filename, data)
         catalog.append({field: data[field] for field in ("id", "title", "source", "collection", "kind", "samples")}
-                       | {"traces": len(data["traces"])})
+                       | {"traces": len(data["traces"])} | measurement_date(path, data))
         if args.commit:
             detail = f"Archive source: {relative}\n\n{len(data['traces'])} traces; {data['samples']:,} source samples."
             if key:

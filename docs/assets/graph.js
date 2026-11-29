@@ -64,9 +64,23 @@ function profile(trace) {
 async function main() {
   const id = new URLSearchParams(location.search).get("id");
   if (!/^[0-9a-f]{16}$/.test(id || "")) throw new Error("Choose a graph from the archive.");
-  const response = await fetch(`graphs/${id}.json`);
+  const [response, catalogResponse] = await Promise.all([
+    fetch(`graphs/${id}.json`), fetch("catalog.json"),
+  ]);
   if (!response.ok) throw new Error("Graph could not be loaded.");
   const graph = await response.json();
+  if (catalogResponse.ok) {
+    const catalog = await catalogResponse.json();
+    const entry = catalog.find(item => item.id === id);
+    if (entry?.measured_on) {
+      const measurement = document.getElementById("measurement");
+      const date = document.createElement("time");
+      date.dateTime = entry.measured_on;
+      date.textContent = entry.measured_on;
+      measurement.append("Measured ", date, ` · ${entry.date_source}`);
+      measurement.hidden = false;
+    }
+  }
   document.title = `${graph.title} · Force Curve Archive`;
   document.getElementById("title").textContent = graph.title;
   document.getElementById("kind").textContent = graph.kind;

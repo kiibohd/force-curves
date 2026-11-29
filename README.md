@@ -7,7 +7,7 @@ plots and gauge recordings. Plotly is pinned and served with the site.
 
 Run `python3 -m http.server 8000 --directory docs` and open the address
 printed by the server. Search by switch or source collection, open a graph,
-and use the legend to toggle or isolate traces. Plotly provides zoom, pan,
+sort the catalog by measurement date, and use the legend to toggle or isolate traces. Plotly provides zoom, pan,
 reset and point inspection. Each graph can download PNG and SVG. Archived
 press traces that cover 0–4 mm in gf can also export 256-point UForce CSVs.
 
@@ -27,6 +27,10 @@ exceeds 350 gf. Zoom out to inspect higher force values. Long traces
 retain endpoints and per-bucket force extrema in the display. Exact
 uncompressed gzip duplicates share a graph and are recorded in
 `IMPORT_REPORT.json`, along with any unimported files.
+
+Dates come from the capture's companion `created` metadata or the first
+standalone date printed on an archived plot. The viewer labels the source
+of each date. File modification and archive export dates are excluded.
 
 Each graph has its own commit. The catalog commit lists all graph IDs.
 Importing never writes to the source archive.
