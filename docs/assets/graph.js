@@ -69,9 +69,10 @@ async function main() {
   ]);
   if (!response.ok) throw new Error("Graph could not be loaded.");
   const graph = await response.json();
+  let entry;
   if (catalogResponse.ok) {
     const catalog = await catalogResponse.json();
-    const entry = catalog.find(item => item.id === id);
+    entry = catalog.find(item => item.id === id);
     if (entry?.measured_on) {
       const measurement = document.getElementById("measurement");
       const date = document.createElement("time");
@@ -81,12 +82,21 @@ async function main() {
       measurement.hidden = false;
     }
   }
-  document.title = `${graph.title} · Force Curve Archive`;
-  document.getElementById("title").textContent = graph.title;
+  const title = entry?.title ?? graph.title;
+  document.title = `${title} · Force Curve Archive`;
+  document.getElementById("title").textContent = title;
+  if (entry) {
+    const details = document.getElementById("model-details");
+    const vendor = entry.vendor ? `Vendor: ${entry.vendor}` : "Vendor not recorded";
+    details.textContent = [vendor, entry.part ? `Part: ${entry.part}` : ""].filter(Boolean).join(" · ");
+    if (entry.vendor_source) details.title = entry.vendor_source;
+    details.hidden = false;
+  }
   document.getElementById("kind").textContent = graph.kind;
   document.getElementById("source").textContent = graph.source;
-  if (graph.credits?.length) {
-    const items = graph.credits.map(line => {
+  const lines = [...new Set([...(graph.credits || []), entry?.description].filter(Boolean))];
+  if (lines.length) {
+    const items = lines.map(line => {
       const item = document.createElement("li");
       if (line === "haata@kiibohd.com") {
         const link = document.createElement("a");
