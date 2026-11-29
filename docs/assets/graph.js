@@ -43,6 +43,69 @@ function defaultForceRange(graph) {
 }
 
 
+const maxViewTravel = 5;
+const contactBin = .05;
+const contactForce = 5;
+
+function findContact(trace) {
+  const bins = new Map();
+  for (let i = 0; i < trace.x.length; i++) {
+    const x = trace.x[i];
+    const adc = trace.y[i];
+    if (!Number.isFinite(x) || !Number.isFinite(adc)) continue;
+    const index = Math.floor(x / contactBin);
+    const count = bins.get(index) ?? {samples: 0, loaded: 0};
+    count.samples++;
+    if (adc / pressCountsPerGf >= contactForce) count.loaded++;
+    bins.set(index, count);
+  }
+  const loaded = new Set([...bins].filter(([, count]) => count.loaded * 2 > count.samples)
+    .map(([index]) => index));
+  const start = [...loaded].sort((a, b) => a - b).find(index =>
+    [0, 1, 2, 3].filter(offset => loaded.has(index + offset)).length >= 3);
+  return start === undefined ? null : start * contactBin;
+}
+
+function strokeView(graph) {
+  const archivedRange = graph.xaxis.range;
+  if (graph.kind === "archived plot" && archivedRange?.length === 2 &&
+      Math.abs(archivedRange[1] - archivedRange[0]) <= maxViewTravel) {
+    return {coordinates: graph.traces.map(trace => trace.x), range: archivedRange, aligned: false};
+  }
+
+  const contacts = new Map();
+  if (graph.kind !== "archived plot") {
+    for (const trace of graph.traces) {
+      const match = trace.name.match(/^press (\d+)$/i);
+      if (match) {
+        const contact = findContact(trace);
+        if (contact !== null) contacts.set(match[1], contact);
+      }
+    }
+  }
+
+  let furthest = 0;
+  const coordinates = graph.traces.map(trace => {
+    const match = trace.name.match(/^(press|release) (\d+)$/i);
+    const offset = match ? contacts.get(match[2]) : undefined;
+    const x = offset === undefined || offset === 0
+      ? trace.x
+      : trace.x.map(value => Number.isFinite(value) ? value - offset : value);
+    if (match && trace.visible !== false && trace.visible !== "legendonly") {
+      for (const value of x) {
+        if (Number.isFinite(value)) furthest = Math.max(furthest, value);
+      }
+    }
+    return x;
+  });
+  const left = -.2;
+  const right = furthest > 0 ? Math.max(.8, Math.ceil((furthest + .05) * 4) / 4) : 4.5;
+  const range = [left, Math.min(left + maxViewTravel, right)];
+  if (archivedRange?.[0] > archivedRange?.[1]) range.reverse();
+  return {coordinates, range, aligned: contacts.size > 0};
+}
+
+
 function profile(trace) {
   const points = trace.x.map((x, i) => [x, trace.y[i]])
     .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
@@ -113,9 +176,10 @@ async function main() {
   }
   const plot = document.getElementById("plot");
   const estimated = graph.kind !== "archived plot";
+  const working = strokeView(graph);
   const traces = graph.traces.map((trace, index) => {
     const color = colors[Math.floor(index / 2) % colors.length];
-    return {type: "scatter", x: trace.x, y: traceForce(graph, trace), mode: trace.mode,
+    return {type: "scatter", x: working.coordinates[index], y: traceForce(graph, trace), mode: trace.mode,
       name: escape(trace.name || `Trace ${index + 1}`), visible: trace.visible, yaxis: trace.axis,
       line: {color, dash: trace.dash === "solid" && /^release/i.test(trace.name) ? "dash" : trace.dash, width: 2},
       marker: {color, size: 5},
@@ -128,7 +192,10 @@ async function main() {
     gridcolor: "#e1eeea", zerolinecolor: "#a6bdb9", automargin: true});
   const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
     paper_bgcolor: "#fff", plot_bgcolor: "#fff", font: {family: "system-ui, sans-serif", color: "#18343e"},
-    xaxis: axis(graph.xaxis),
+    xaxis: axis({
+      title: working.aligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
+      range: working.range,
+    }),
     yaxis: axis({title: estimated ? "Force (gf, estimated)" : "Force (gf)", range: defaultForceRange(graph)}),
     hovermode: "closest",
     annotations: graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})),
@@ -139,6 +206,29 @@ async function main() {
     ? "Force estimated using the legacy gauge conversion. Hover for original ADC counts. Use the legend to compare traces or zoom out to inspect bottom-out peaks."
     : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
   const status = document.getElementById("status");
+  if (working.aligned) note.textContent += " The working view aligns each press and release at estimated contact.";
+  const travel = document.getElementById("travel");
+  let fullTravel = false;
+  travel.onclick = async () => {
+    travel.disabled = true;
+    const nextFull = !fullTravel;
+    try {
+      if (working.aligned) {
+        await Plotly.restyle(plot, {x: nextFull ? graph.traces.map(trace => trace.x) : working.coordinates});
+      }
+      const reversed = working.range[0] > working.range[1];
+      await Plotly.relayout(plot, nextFull
+        ? {"xaxis.autorange": reversed ? "reversed" : true, "xaxis.title.text": graph.xaxis.title}
+        : {"xaxis.autorange": false, "xaxis.range": working.range,
+          "xaxis.title.text": working.aligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title});
+      fullTravel = nextFull;
+      travel.textContent = fullTravel ? "Show working stroke" : "Show full recorded travel";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      travel.disabled = false;
+    }
+  };
   for (const format of ["png", "svg"]) {
     document.getElementById(format).onclick = () => Plotly.downloadImage(plot, {
       format, filename: `force-${id}`, height: 720, width: 1100
@@ -174,4 +264,4 @@ async function main() {
 if (typeof document !== "undefined") {
   main().catch(error => { document.getElementById("status").textContent = error.message; });
 }
-if (typeof module !== "undefined") module.exports = {profile, traceForce, defaultForceRange};
+if (typeof module !== "undefined") module.exports = {profile, traceForce, defaultForceRange, strokeView};
