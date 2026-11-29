@@ -173,8 +173,9 @@ function profile(trace) {
 async function main() {
   const id = new URLSearchParams(location.search).get("id");
   if (!/^[0-9a-f]{16}$/.test(id || "")) throw new Error("Choose a graph from the archive.");
+  const dataPath = `graphs/${id}.json`;
   const [response, catalogResponse] = await Promise.all([
-    fetch(`graphs/${id}.json`), fetch("catalog.json"),
+    fetch(dataPath), fetch("catalog.json"),
   ]);
   if (!response.ok) throw new Error("Graph could not be loaded.");
   const graph = await response.json();
@@ -334,6 +335,9 @@ async function main() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  const rawData = document.getElementById("raw-data");
+  rawData.href = dataPath;
+  rawData.download = `force-${id}-raw.json`;
   document.getElementById("actions").hidden = false;
 }
 
