@@ -304,7 +304,7 @@ async function main() {
       `<a href="mailto:${email}">${email}</a>`,
     font: {size: 10, color: "#b6dff2"},
   };
-  const layout = {height: 500, margin: {l: 65, r: 20, t: 78 + 17 * (titleLines.length - 1) + 13 * (sourceLines.length - 1), b: 115},
+  const layout = {height: 500, margin: {l: 65, r: 20, t: 94 + 17 * (titleLines.length - 1) + 13 * (sourceLines.length - 1), b: 115},
     paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
       title: working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
