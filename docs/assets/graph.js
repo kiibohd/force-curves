@@ -288,7 +288,15 @@ async function main() {
   const contactLine = {type: "line", x0: 0, x1: 0, y0: 0, y1: 1, yref: "paper",
     layer: "below", line: {color: "#81bbd7", dash: "dot", width: 1}};
   const workingShapes = working.contactAligned ? [contactLine] : [];
-  const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
+  const permalink = `https://kiibohd.github.io/force-curves/graph.html?id=${id}`;
+  const email = "haata@kiibohd.com";
+  const attribution = {
+    xref: "container", yref: "container", x: .5, y: 1, yshift: -6,
+    xanchor: "center", yanchor: "top", showarrow: false,
+    text: `<a href="${permalink}">${permalink}</a><br><a href="mailto:${email}">${email}</a>`,
+    font: {size: 11, color: "#b6dff2"},
+  };
+  const layout = {height: 500, margin: {l: 65, r: 20, t: 53, b: 115},
     paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
       title: working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
@@ -297,7 +305,7 @@ async function main() {
     yaxis: axis({title: estimated ? "Force (gf, estimated)" : "Force (gf)", range: workingForceRange}),
     shapes: workingShapes,
     hovermode: "closest",
-    annotations: graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})),
+    annotations: [...graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})), attribution],
     legend: {orientation: "h", y: -.2}};
   await Plotly.newPlot(plot, traces, layout, {responsive: true, scrollZoom: true, displaylogo: false,
     modeBarButtonsToRemove: ["sendDataToCloud"]});

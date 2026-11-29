@@ -8,7 +8,7 @@ plots and gauge recordings. Plotly is pinned and served with the site.
 Run `python3 -m http.server 8000 --directory docs` and open the address
 printed by the server. Search by switch or source collection, open a graph,
 sort the catalog by vendor or measurement date, and use the legend to toggle or isolate traces. Plotly provides zoom, pan,
-reset and point inspection. Each graph can download PNG and SVG. Use
+reset and point inspection. PNG and SVG exports include the graph permalink and contact email. Use
 **Download raw plot data (JSON)** for the graph's underlying samples and
 metadata. The file contains the original plot coordinates and force
 values before viewer alignment, with ADC counts for recordings and gf
