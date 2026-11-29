@@ -292,15 +292,19 @@ async function main() {
   const email = "haata@kiibohd.com";
   // Keep the chart header readable at phone widths and in standalone images.
   const titleLines = title.match(/.{1,34}(?:\s|$)|\S+/g).map(line => escape(line.trim()));
+  const sourceFile = graph.source.split("/").pop();
+  const sourceLines = `Source file: ${sourceFile}`.match(/.{1,43}/g).map(escape);
+  const measured = entry?.measured_on ? `Measured ${entry.measured_on}` : "Measurement date unrecorded";
   const attribution = {
     xref: "paper", yref: "paper", x: 0, y: 1, xshift: -43, yshift: 10,
     xanchor: "left", yanchor: "bottom", align: "left", showarrow: false,
     text: `<span style="font-size:15px;color:#f6f6f6"><b>${titleLines.join("<br>")}</b></span><br>` +
+      `${escape(measured)}<br>${sourceLines.join("<br>")}<br>` +
       `<a href="${permalink}">${permalink.replace("https://", "")}</a><br>` +
       `<a href="mailto:${email}">${email}</a>`,
     font: {size: 10, color: "#b6dff2"},
   };
-  const layout = {height: 500, margin: {l: 65, r: 20, t: 57 + 15 * (titleLines.length - 1), b: 115},
+  const layout = {height: 500, margin: {l: 65, r: 20, t: 78 + 17 * (titleLines.length - 1) + 13 * (sourceLines.length - 1), b: 115},
     paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
       title: working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
