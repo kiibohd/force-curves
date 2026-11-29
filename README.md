@@ -50,9 +50,9 @@ of each date. File modification and archive export dates are excluded.
 Each graph has its own commit. The catalog commit lists all graph IDs.
 Importing never writes to the source archive.
 
-## Private GitHub Pages
+## GitHub Pages
 
-The static site is in `docs/` with a `.nojekyll` marker. The intended Pages
-source is `main` and `/docs`. Keep the repository private and enable Pages
-only with private site access. GitHub Enterprise Cloud is required for
-[private Pages publishing](https://docs.github.com/en/enterprise-cloud@latest/pages/getting-started-with-github-pages/about-privately-published-github-pages-sites).
+The [public Force Curve Archive](https://kiibohd.github.io/force-curves/) is served
+from `main:/docs`. The directory is buildless and includes a `.nojekyll`
+marker. It uses the kiibohd.com palette and locally hosted Source Sans Pro,
+with its license in `docs/assets/`.

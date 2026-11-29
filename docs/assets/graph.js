@@ -1,6 +1,6 @@
 "use strict";
 
-const colors = ["#087d75", "#3c5fba", "#bc4a27", "#7648a0", "#606a16", "#a7356b", "#327888", "#98562a"];
+const colors = ["#81bbd7", "#e8ae5a", "#92c88c", "#caacef", "#e99496", "#7cd3c5", "#d9d480", "#ed9bc8"];
 const escape = value => String(value).replace(/[&<>]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]);
 
 // The last legacy fcv.py plotter release uses these two gains.
@@ -188,10 +188,11 @@ async function main() {
         ? "%{x:.3f} mm<br>%{y:.2f} gf (estimated)<br>%{customdata} ADC counts<extra>%{fullData.name}</extra>"
         : "%{x:.3f} mm<br>%{y:.2f} gf<extra>%{fullData.name}</extra>"};
   });
+  await document.fonts.load('400 14px "Source Sans Pro"');
   const axis = value => ({title: {text: escape(value.title)}, range: value.range,
-    gridcolor: "#e1eeea", zerolinecolor: "#a6bdb9", automargin: true});
+    gridcolor: "#424242", zerolinecolor: "#777", automargin: true});
   const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
-    paper_bgcolor: "#fff", plot_bgcolor: "#fff", font: {family: "system-ui, sans-serif", color: "#18343e"},
+    paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
       title: working.aligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
       range: working.range,
@@ -200,7 +201,8 @@ async function main() {
     hovermode: "closest",
     annotations: graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})),
     legend: {orientation: "h", y: -.2}};
-  await Plotly.newPlot(plot, traces, layout, {responsive: true, scrollZoom: true, displaylogo: false});
+  await Plotly.newPlot(plot, traces, layout, {responsive: true, scrollZoom: true, displaylogo: false,
+    modeBarButtonsToRemove: ["sendDataToCloud"]});
   const note = document.getElementById("note");
   note.textContent = estimated
     ? "Force estimated using the legacy gauge conversion. Hover for original ADC counts. Use the legend to compare traces or zoom out to inspect bottom-out peaks."
