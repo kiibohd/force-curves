@@ -11,11 +11,13 @@ sort the catalog by vendor or measurement date, and use the legend to toggle or 
 reset and point inspection. Each graph can download PNG and SVG. Archived
 press traces that cover 0–4 mm in gf can also export 256-point UForce CSVs.
 
-The default travel view spans at most 5 mm. For raw recordings, it
-aligns each press and its release on estimated first contact, so unloaded
-approach travel does not push the switch stroke off center. Use **Show
-full recorded travel** to inspect the original positions, long travel,
-and unloaded approach. Profile CSVs retain their original coordinates.
+The default travel view spans at most 5 mm. For raw recordings, it sets the
+travel origin from estimated press contact. It also shifts matched releases
+horizontally so each meets its press trace at bottom-out. This applies to
+raw and archived plots, including plots with reversed travel axes. The
+shift preserves the force readings and each trace’s travel span. Use
+**Show full recorded travel** to inspect the original coordinates. Profile
+CSVs retain their original coordinates.
 
 ## Data provenance
 

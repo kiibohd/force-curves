@@ -68,41 +68,63 @@ function findContact(trace) {
 
 function strokeView(graph) {
   const archivedRange = graph.xaxis.range;
-  if (graph.kind === "archived plot" && archivedRange?.length === 2 &&
-      Math.abs(archivedRange[1] - archivedRange[0]) <= maxViewTravel) {
-    return {coordinates: graph.traces.map(trace => trace.x), range: archivedRange, aligned: false};
-  }
+  const reversed = archivedRange?.[0] > archivedRange?.[1];
+  const strokes = graph.traces.map(trace => {
+    const match = trace.name?.match(/^(?:(.*?)\s+)?(press|release)(?:\s+(\d+))?$/i);
+    if (!match) return null;
+    const [, series = "", direction, cycle = ""] = match;
+    const key = JSON.stringify([trace.axis ?? "y", series.toLowerCase(), cycle]);
+    // The press and release meet at the reversal, at the deepest
+    // displacement. Legacy plots with reversed axes store depth decreasing.
+    const bottom = trace.x.reduce((deepest, x) => Number.isFinite(x)
+      ? (reversed ? Math.min(deepest, x) : Math.max(deepest, x))
+      : deepest, reversed ? Infinity : -Infinity);
+    return {key, press: direction.toLowerCase() === "press", bottom};
+  });
 
-  const contacts = new Map();
-  if (graph.kind !== "archived plot") {
-    for (const trace of graph.traces) {
-      const match = trace.name.match(/^press (\d+)$/i);
-      if (match) {
-        const contact = findContact(trace);
-        if (contact !== null) contacts.set(match[1], contact);
-      }
-    }
+  const presses = new Map();
+  for (const [index, stroke] of strokes.entries()) {
+    if (!stroke?.press || presses.has(stroke.key)) continue;
+    presses.set(stroke.key, {
+      bottom: stroke.bottom,
+      contact: graph.kind === "archived plot" ? null : findContact(graph.traces[index]),
+    });
   }
 
   let furthest = 0;
-  const coordinates = graph.traces.map(trace => {
-    const match = trace.name.match(/^(press|release) (\d+)$/i);
-    const offset = match ? contacts.get(match[2]) : undefined;
-    const x = offset === undefined || offset === 0
-      ? trace.x
+  let contactAligned = false;
+  let releaseAligned = false;
+  const coordinates = graph.traces.map((trace, index) => {
+    const stroke = strokes[index];
+    const press = stroke && presses.get(stroke.key);
+    let offset = press?.contact ?? 0;
+    if (press?.contact !== null && press?.contact !== undefined) contactAligned = true;
+    if (press && !stroke.press && Number.isFinite(press.bottom) && Number.isFinite(stroke.bottom)) {
+      const shift = stroke.bottom - press.bottom;
+      if (Math.abs(shift) > 1e-9) {
+        offset += shift;
+        releaseAligned = true;
+      }
+    }
+    const x = offset === 0 ? trace.x
       : trace.x.map(value => Number.isFinite(value) ? value - offset : value);
-    if (match && trace.visible !== false && trace.visible !== "legendonly") {
+    if (stroke && trace.visible !== false && trace.visible !== "legendonly") {
       for (const value of x) {
         if (Number.isFinite(value)) furthest = Math.max(furthest, value);
       }
     }
     return x;
   });
-  const left = -.2;
-  const right = furthest > 0 ? Math.max(.8, Math.ceil((furthest + .05) * 4) / 4) : 4.5;
-  const range = [left, Math.min(left + maxViewTravel, right)];
-  if (archivedRange?.[0] > archivedRange?.[1]) range.reverse();
-  return {coordinates, range, aligned: contacts.size > 0};
+
+  let range = archivedRange;
+  if (graph.kind !== "archived plot" || archivedRange?.length !== 2 ||
+      Math.abs(archivedRange[1] - archivedRange[0]) > maxViewTravel) {
+    const left = -.2;
+    const right = furthest > 0 ? Math.max(.8, Math.ceil((furthest + .05) * 4) / 4) : 4.5;
+    range = [left, Math.min(left + maxViewTravel, right)];
+    if (reversed) range.reverse();
+  }
+  return {coordinates, range, aligned: contactAligned || releaseAligned, contactAligned, releaseAligned};
 }
 
 
@@ -194,7 +216,7 @@ async function main() {
   const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
     paper_bgcolor: "#2d2d2d", plot_bgcolor: "#252525", font: {family: "Source Sans Pro, system-ui, sans-serif", color: "#f6f6f6"},
     xaxis: axis({
-      title: working.aligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
+      title: working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title,
       range: working.range,
     }),
     yaxis: axis({title: estimated ? "Force (gf, estimated)" : "Force (gf)", range: defaultForceRange(graph)}),
@@ -208,7 +230,8 @@ async function main() {
     ? "Force estimated using the legacy gauge conversion. Hover for original ADC counts. Use the legend to compare traces or zoom out to inspect bottom-out peaks."
     : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
   const status = document.getElementById("status");
-  if (working.aligned) note.textContent += " The working view aligns each press and release at estimated contact.";
+  if (working.contactAligned) note.textContent += " Working travel starts at estimated press contact.";
+  if (working.releaseAligned) note.textContent += " Matched release traces are shifted horizontally to meet their press trace at bottom-out.";
   const travel = document.getElementById("travel");
   let fullTravel = false;
   travel.onclick = async () => {
@@ -222,7 +245,7 @@ async function main() {
       await Plotly.relayout(plot, nextFull
         ? {"xaxis.autorange": reversed ? "reversed" : true, "xaxis.title.text": graph.xaxis.title}
         : {"xaxis.autorange": false, "xaxis.range": working.range,
-          "xaxis.title.text": working.aligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title});
+          "xaxis.title.text": working.contactAligned ? "Displacement from contact (mm, nominal)" : graph.xaxis.title});
       fullTravel = nextFull;
       travel.textContent = fullTravel ? "Show working stroke" : "Show full recorded travel";
     } catch (error) {

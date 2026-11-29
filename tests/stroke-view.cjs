@@ -24,13 +24,57 @@ test("retains archived asymmetric and reversed axes within the travel cap", () =
   assert.equal(result.aligned, false);
 });
 
+test("joins archived cycles at bottom-out without stretching either branch", () => {
+  const press = {name: "Press 1", x: [0, 2, 4], y: [0, 40, 120]};
+  const release = {name: "Release 1", x: [4.5, 2.5, .5], y: [150, 30, 0]};
+  const unmatched = {name: "Release 2", x: [4.7, 2.7, .7]};
+  const view = strokeView({
+    kind: "archived plot", xaxis: {range: [0, 5]}, traces: [press, release, unmatched],
+  });
+  assert.equal(view.releaseAligned, true);
+  assert.equal(view.contactAligned, false);
+  assert.deepEqual(view.coordinates, [press.x, [4, 2, 0], unmatched.x]);
+  assert.deepEqual(release.x, [4.5, 2.5, .5]);
+  assert.deepEqual(release.y, [150, 30, 0]);
+});
+
+test("matches each signal on reversed legacy plots and leaves their press coordinates intact", () => {
+  const traces = [
+    {name: "RS232 (Cal) Press", x: [8, 4, 0]},
+    {name: "Analog (Cal) Press", x: [7, 4, -.5]},
+    {name: "Analog (Cal) Release", x: [12, 14, 18]},
+    {name: "RS232 (Cal) Release", x: [1, 3, 7]},
+  ];
+  const view = strokeView({kind: "archived plot", xaxis: {range: [5, 0]}, traces});
+  assert.deepEqual(view.range, [5, 0]);
+  assert.deepEqual(view.coordinates, [traces[0].x, traces[1].x, [-.5, 1.5, 5.5], [0, 2, 6]]);
+});
+
 test("all catalog entries use a travel window no wider than 5 mm", () => {
   const catalog = JSON.parse(fs.readFileSync(new URL("../docs/catalog.json", `file://${__filename}`), "utf8"));
+  let matched = 0;
+  let shifted = 0;
   for (const entry of catalog) {
     const path = new URL(`../docs/graphs/${entry.id}.json`, `file://${__filename}`);
     const graph = JSON.parse(fs.readFileSync(path, "utf8"));
     const view = strokeView(graph);
     assert.ok(Math.abs(view.range[1] - view.range[0]) <= 5, entry.source);
     assert.ok(view.coordinates.every((x, index) => x.length === graph.traces[index].x.length), entry.source);
+    shifted += Number(view.releaseAligned);
+    const bottom = x => (view.range[0] > view.range[1] ? Math.min : Math.max)(...x.filter(Number.isFinite));
+    for (const [index, trace] of graph.traces.entries()) {
+      if (!/\brelease(?: \d+)?$/i.test(trace.name)) continue;
+      const peer = trace.name.replace(/\brelease(?= \d+$|$)/i, "press").toLowerCase();
+      const press = graph.traces.findIndex(t => t.axis === trace.axis && t.name.toLowerCase() === peer);
+      if (press < 0) continue;
+      const pressBottom = bottom(view.coordinates[press]);
+      const releaseBottom = bottom(view.coordinates[index]);
+      if (!Number.isFinite(pressBottom) || !Number.isFinite(releaseBottom)) continue;
+      assert.ok(Math.abs(pressBottom - releaseBottom) < 1e-8, `${entry.source} ${trace.name}`);
+      matched++;
+    }
+
   }
+  assert.ok(matched > 0);
+  assert.ok(shifted > 0);
 });
