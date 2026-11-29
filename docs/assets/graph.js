@@ -202,7 +202,7 @@ async function main() {
   const traces = graph.traces.map((trace, index) => {
     const color = colors[Math.floor(index / 2) % colors.length];
     const placeholder = estimated && /^press \d+$/i.test(trace.name) &&
-      trace.x.length === 1 && trace.x[0] === 0 && trace.y[0] === 0;
+      trace.x.length === 1 && trace.x[0] === 0;
     return {type: "scatter", x: working.coordinates[index], y: traceForce(graph, trace), mode: trace.mode,
       name: escape(trace.name || `Trace ${index + 1}`), visible: placeholder ? false : trace.visible, showlegend: !placeholder, yaxis: trace.axis,
       line: {color, dash: trace.dash === "solid" && /^release/i.test(trace.name) ? "dash" : trace.dash, width: 2},
