@@ -336,8 +336,11 @@ async function main() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const rawData = document.getElementById("raw-data");
-  rawData.href = dataPath;
-  rawData.download = `force-${id}-raw.json`;
+  if (rawData) {
+    rawData.href = dataPath;
+    rawData.download = `force-${id}-raw.json`;
+    rawData.hidden = false;
+  }
   document.getElementById("actions").hidden = false;
 }
 
