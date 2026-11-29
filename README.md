@@ -16,9 +16,14 @@ press traces that cover 0–4 mm in gf can also export 256-point UForce CSVs.
 `scripts/import_archive.py ARCHIVE --commit` reads historical HTML and gzip
 sources. The script extracts numerical data from the archived Plotly calls
 without executing the HTML. It keeps the uploaded graph's plotted values
-and trace visibility. Raw plots use ADC counts and a nominal 2560 ticks
-per inch displacement scale. They are suitable for comparisons within a
-capture. Raw graphs do not imply a calibrated gf measurement. Long traces
+and trace visibility. Raw plots retain the original ADC counts and a nominal 2560 ticks per
+inch displacement scale. The viewer estimates gf using the historical
+[force plotter's ADC gains](https://github.com/kiibohd/force/blob/f564cfc/fcv.py),
+37.984 counts/gf on press and 36.634 counts/gf on release. This gives
+the same nominal force scale as the legacy viewer. It is not a
+per-recording calibration. The original ADC value remains available in
+the hover readout. The initial y-axis generally ends at 120 gf and never
+exceeds 350 gf. Zoom out to inspect higher force values. Long traces
 retain endpoints and per-bucket force extrema in the display. Exact
 uncompressed gzip duplicates share a graph and are recorded in
 `IMPORT_REPORT.json`, along with any unimported files.

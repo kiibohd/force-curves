@@ -3,6 +3,46 @@
 const colors = ["#087d75", "#3c5fba", "#bc4a27", "#7648a0", "#606a16", "#a7356b", "#327888", "#98562a"];
 const escape = value => String(value).replace(/[&<>]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]);
 
+// The last legacy fcv.py plotter release uses these two gains.
+const pressCountsPerGf = 37.98400556328233;
+const releaseCountsPerGf = pressCountsPerGf - 1.35;
+const forceCeiling = 350;
+const defaultForceTop = 120;
+
+function traceForce(graph, trace) {
+  if (graph.kind === "archived plot") return trace.y;
+  const gain = /^release\b/i.test(trace.name) ? releaseCountsPerGf : pressCountsPerGf;
+  return trace.y.map(value => value === null ? null : value / gain);
+}
+
+function defaultForceRange(graph) {
+  if (graph.kind === "archived plot" && graph.yaxis.range?.length === 2) {
+    const [lower, upper] = graph.yaxis.range;
+    if (upper > lower) return [Math.min(lower, 0), Math.min(upper, forceCeiling)];
+  }
+
+  const levels = [];
+  for (const trace of graph.traces) {
+    if (trace.visible === false || trace.visible === "legendonly" || !/^(press|release)\b/i.test(trace.name)) {
+      continue;
+    }
+    const travel = trace.x.reduce((max, value) => Number.isFinite(value) ? Math.max(max, value) : max, 0);
+    if (travel === 0) continue;
+    // Use the working stroke to set the default scale. Force at the
+    // mechanical stop is preserved and can be inspected by zooming out.
+    const workingForce = traceForce(graph, trace)
+      .filter((force, index) => Number.isFinite(force) && Number.isFinite(trace.x[index]) &&
+        trace.x[index] >= 0 && trace.x[index] <= .8 * travel)
+      .sort((a, b) => a - b);
+    if (workingForce.length) levels.push(workingForce[Math.floor(.75 * (workingForce.length - 1))]);
+  }
+  levels.sort((a, b) => a - b);
+  const workingLevel = levels[Math.floor(levels.length / 2)] ?? 0;
+  const top = Math.ceil(workingLevel * 1.15 / 25) * 25;
+  return [0, Math.min(forceCeiling, Math.max(defaultForceTop, top))];
+}
+
+
 function profile(trace) {
   const points = trace.x.map((x, i) => [x, trace.y[i]])
     .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
@@ -48,26 +88,32 @@ async function main() {
     document.getElementById("credits").hidden = false;
   }
   const plot = document.getElementById("plot");
+  const estimated = graph.kind !== "archived plot";
   const traces = graph.traces.map((trace, index) => {
     const color = colors[Math.floor(index / 2) % colors.length];
-    return {type: "scatter", x: trace.x, y: trace.y, mode: trace.mode,
+    return {type: "scatter", x: trace.x, y: traceForce(graph, trace), mode: trace.mode,
       name: escape(trace.name || `Trace ${index + 1}`), visible: trace.visible, yaxis: trace.axis,
       line: {color, dash: trace.dash === "solid" && /^release/i.test(trace.name) ? "dash" : trace.dash, width: 2},
       marker: {color, size: 5},
-      hovertemplate: "%{x:.3f} mm<br>%{y:.2f}<extra>%{fullData.name}</extra>"};
+      customdata: estimated ? trace.y : undefined,
+      hovertemplate: estimated
+        ? "%{x:.3f} mm<br>%{y:.2f} gf (estimated)<br>%{customdata} ADC counts<extra>%{fullData.name}</extra>"
+        : "%{x:.3f} mm<br>%{y:.2f} gf<extra>%{fullData.name}</extra>"};
   });
   const axis = value => ({title: {text: escape(value.title)}, range: value.range,
     gridcolor: "#e1eeea", zerolinecolor: "#a6bdb9", automargin: true});
   const layout = {height: 500, margin: {l: 65, r: 20, t: 18, b: 115},
     paper_bgcolor: "#fff", plot_bgcolor: "#fff", font: {family: "system-ui, sans-serif", color: "#18343e"},
-    xaxis: axis(graph.xaxis), yaxis: axis(graph.yaxis), hovermode: "closest",
+    xaxis: axis(graph.xaxis),
+    yaxis: axis({title: estimated ? "Force (gf, estimated)" : "Force (gf)", range: defaultForceRange(graph)}),
+    hovermode: "closest",
     annotations: graph.annotations.map(item => ({...item, text: escape(item.text).replace(/\n/g, "<br>")})),
     legend: {orientation: "h", y: -.2}};
   await Plotly.newPlot(plot, traces, layout, {responsive: true, scrollZoom: true, displaylogo: false});
   const note = document.getElementById("note");
-  note.textContent = graph.kind === "archived plot"
-    ? "Archived coordinates and units. Select legend entries to compare individual presses and releases."
-    : "Raw force sensor counts. Travel uses the nominal gauge scale and each press origin. Display sampling retains force extremes. Select legend entries to compare individual traces.";
+  note.textContent = estimated
+    ? "Force estimated using the legacy gauge conversion. Hover for original ADC counts. Use the legend to compare traces or zoom out to inspect bottom-out peaks."
+    : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
   const status = document.getElementById("status");
   for (const format of ["png", "svg"]) {
     document.getElementById(format).onclick = () => Plotly.downloadImage(plot, {
@@ -104,4 +150,4 @@ async function main() {
 if (typeof document !== "undefined") {
   main().catch(error => { document.getElementById("status").textContent = error.message; });
 }
-if (typeof module !== "undefined") module.exports = {profile};
+if (typeof module !== "undefined") module.exports = {profile, traceForce, defaultForceRange};
