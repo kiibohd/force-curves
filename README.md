@@ -13,7 +13,9 @@ press traces that cover 0–4 mm in gf can also export 256-point UForce CSVs.
 
 The default travel view spans at most 5 mm. For raw recordings, it sets the
 travel origin from estimated press contact. It also shifts matched releases
-horizontally so each meets its press trace at bottom-out. This applies to
+horizontally so each begins where its press trace ends. The stand can
+travel farther after the release command, so the deepest sample is not
+used as the alignment anchor. This applies to
 raw and archived plots, including plots with reversed travel axes. The
 shift preserves the force readings and each trace’s travel span. Use
 **Show full recorded travel** to inspect the original coordinates. Profile

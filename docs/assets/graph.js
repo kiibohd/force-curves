@@ -74,19 +74,19 @@ function strokeView(graph) {
     if (!match) return null;
     const [, series = "", direction, cycle = ""] = match;
     const key = JSON.stringify([trace.axis ?? "y", series.toLowerCase(), cycle]);
-    // The press and release meet at the reversal, at the deepest
-    // displacement. Legacy plots with reversed axes store depth decreasing.
-    const bottom = trace.x.reduce((deepest, x) => Number.isFinite(x)
-      ? (reversed ? Math.min(deepest, x) : Math.max(deepest, x))
-      : deepest, reversed ? Infinity : -Infinity);
-    return {key, press: direction.toLowerCase() === "press", bottom};
+    // Segments are stored in acquisition order. The stand can travel
+    // deeper after the release command, so the deepest sample can occur
+    // well after the handoff between the two recorded branches.
+    const press = direction.toLowerCase() === "press";
+    const handoff = press ? trace.x.findLast(Number.isFinite) : trace.x.find(Number.isFinite);
+    return {key, press, handoff};
   });
 
   const presses = new Map();
   for (const [index, stroke] of strokes.entries()) {
-    if (!stroke?.press || presses.has(stroke.key)) continue;
+    if (!stroke?.press || graph.traces[index].x.length < 2 || presses.has(stroke.key)) continue;
     presses.set(stroke.key, {
-      bottom: stroke.bottom,
+      handoff: stroke.handoff,
       contact: graph.kind === "archived plot" ? null : findContact(graph.traces[index]),
     });
   }
@@ -99,8 +99,8 @@ function strokeView(graph) {
     const press = stroke && presses.get(stroke.key);
     let offset = press?.contact ?? 0;
     if (press?.contact !== null && press?.contact !== undefined) contactAligned = true;
-    if (press && !stroke.press && Number.isFinite(press.bottom) && Number.isFinite(stroke.bottom)) {
-      const shift = stroke.bottom - press.bottom;
+    if (press && !stroke.press && trace.x.length > 1 && Number.isFinite(press.handoff) && Number.isFinite(stroke.handoff)) {
+      const shift = stroke.handoff - press.handoff;
       if (Math.abs(shift) > 1e-9) {
         offset += shift;
         releaseAligned = true;
@@ -201,8 +201,10 @@ async function main() {
   const working = strokeView(graph);
   const traces = graph.traces.map((trace, index) => {
     const color = colors[Math.floor(index / 2) % colors.length];
+    const placeholder = estimated && /^press \d+$/i.test(trace.name) &&
+      trace.x.length === 1 && trace.x[0] === 0 && trace.y[0] === 0;
     return {type: "scatter", x: working.coordinates[index], y: traceForce(graph, trace), mode: trace.mode,
-      name: escape(trace.name || `Trace ${index + 1}`), visible: trace.visible, yaxis: trace.axis,
+      name: escape(trace.name || `Trace ${index + 1}`), visible: placeholder ? false : trace.visible, showlegend: !placeholder, yaxis: trace.axis,
       line: {color, dash: trace.dash === "solid" && /^release/i.test(trace.name) ? "dash" : trace.dash, width: 2},
       marker: {color, size: 5},
       customdata: estimated ? trace.y : undefined,
@@ -231,7 +233,7 @@ async function main() {
     : "Archived force in gf. Use the legend to compare traces or zoom out to inspect peaks beyond the initial scale.";
   const status = document.getElementById("status");
   if (working.contactAligned) note.textContent += " Working travel starts at estimated press contact.";
-  if (working.releaseAligned) note.textContent += " Matched release traces are shifted horizontally to meet their press trace at bottom-out.";
+  if (working.releaseAligned) note.textContent += " Matched release traces are shifted horizontally to join their press trace at the recorded press-to-release handoff.";
   const travel = document.getElementById("travel");
   let fullTravel = false;
   travel.onclick = async () => {
